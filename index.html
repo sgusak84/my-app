@@ -23,6 +23,7 @@
         body {
             display: flex;
             flex-direction: column;
+            height: 100vh;
             height: 100dvh;
             background-color: var(--bg-dark);
             color: #ffffff;
@@ -82,7 +83,7 @@
             align-items: center;
             cursor: pointer;
             position: relative;
-            transition: all 0.2s ease;
+            transition: filter 0.15s ease;
             padding: 10px;
         }
         .player.left {
@@ -93,7 +94,7 @@
             background-color: var(--right-color);
         }
         .player:active {
-            filter: brightness(1.15);
+            filter: brightness(1.2);
         }
         .player.serving {
             box-shadow: inset 0 0 0 6px var(--accent);
@@ -324,15 +325,15 @@
             <span id="top-name-right">Красный</span>
         </div>
         <div class="top-actions">
-            <button onclick="openModal('history-modal')">📜 История</button>
-            <button onclick="openModal('settings-modal')">⚙️ Матч</button>
+            <button type="button" onclick="openModal('history-modal')">📜 История</button>
+            <button type="button" onclick="openModal('settings-modal')">⚙️ Матч</button>
         </div>
     </div>
 
     <div class="scoreboard">
         <div class="player left serving" id="panel-left" onclick="addPoint('left')">
             <div class="serve-indicator"><span class="ball-icon"></span> ПОДАЧА</div>
-            <div class="player-name" id="name-left" onclick="editName(event, 'left')" title="Нажмите, чтобы изменить имя">Синий</div>
+            <div class="player-name" id="name-left" onclick="editName(event, 'left')">Синий</div>
             <div class="score" id="score-left">0</div>
         </div>
 
