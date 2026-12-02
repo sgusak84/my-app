@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Настольный теннис · Табло</title>
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <style>
+        :root {
+            --bg-dark: #0f172a;
+            --left-color: #1d4ed8;
+            --right-color: #b91c1c;
+            --panel-bg: #1e293b;
+            --accent: #eab308;
+        }
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+            font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            height: 100dvh;
+            background-color: var(--bg-dark);
+            color: #ffffff;
+            overflow: hidden;
+        }
+
+        /* Верхняя панель */
+        .top-bar {
+            display: flex;
+            flex-direction: column;
+            background-color: var(--panel-bg);
+            border-bottom: 1px solid #334155;
+            z-index: 20;
+            padding: 6px 12px;
+            gap: 4px;
+        }
+        .top-row-main {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+        .sets-display {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: clamp(0.95rem, 2.5vw, 1.35rem);
+            font-weight: 800;
+            overflow: hidden;
+        }
+        .sets-display span {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 100px;
+        }
+        .set-badge {
+            background: #0f172a;
+            padding: 3px 10px;
+            border-radius: 8px;
+            border: 1px solid #475569;
+            color: var(--accent);
+            flex-shrink: 0;
+        }
+        .top-actions {
+            display: flex;
+            gap: 6px;
+            flex-shrink: 0;
+        }
+
+        /* Неброская инфо-строка формата игры и завершённых партий */
+        .match-info-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.78rem;
+            color: #94a3b8;
+            gap: 8px;
+            min-height: 18px;
+        }
+        .match-format-text {
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .past-sets-text {
+            color: #cbd5e1;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+
+        /* Строка статуса голоса / розыгрыша подачи */
+        .status-strip {
+            background-color: #020617;
+            color: #e2e8f0;
+            font-size: 0.82rem;
+            padding: 5px 12px;
+            text-align: center;
+            border-bottom: 1px solid #334155;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            z-index: 15;
+        }
+        .status-strip.draw-mode {
+            background-color: #854d0e;
+            color: #fef08a;
+            font-weight: 700;
+            font-size: 0.92rem;
+            animation: pulse-bg 1.8s infinite;
+        }
+        @keyframes pulse-bg {
+            0%, 100% { background-color: #854d0e; }
+            50% { background-color: #a16207; }
+        }
+
+        /* Основное табло */
+        .scoreboard {
+            display: flex;
+            flex: 1;
+            position: relative;
+            overflow: hidden;
+        }
+        /* Адаптация под телефон (портретная ориентация) */
+        @media (orientation: portrait), (max-width: 600px) {
+            .scoreboard {
+                flex-direction: column;
+            }
+            .player.left {
+                border-right: none !important;
+                border-bottom: 3px solid #0f172a;
+            }
+        }
+
+        .player {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            position: relative;
+            transition: filter 0.15s ease, opacity 0.15s ease;
+            padding: 12px;
+        }
+        .player.left {
+            background-color: var(--left-color);
+            border-right: 3px solid #0f172a;
+        }
+        .player.right {
+            background-color: var(--right-color);
+        }
+        .player:active {
+            filter: brightness(1.2);
+        }
+        .player.cooldown {
+            opacity: 0.88;
+        }
+        .player.serving {
+            box-shadow: inset 0 0 0 6px var(--accent);
+        }
+
+        /* Крупный индикатор подачи в левом верхнем углу */
+        .serve-indicator {
+            position: absolute;
+            top: 12px;
+            left: 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 16px;
+            border-radius: 24px;
+            background-color: rgba(0, 0, 0, 0.55);
+            border: 2px solid var(--accent);
+            color: var(--accent);
+            font-weight: 800;
+            font-size: clamp(1rem, 2.5vw, 1.3rem);
+            letter-spacing: 0.8px;
+            opacity: 0;
+            transform: scale(0.9);
+            transition: all 0.2s;
+            pointer-events: none;
+        }
+        .player.serving .serve-indicator {
+            opacity: 1;
+            transform: scale(1);
+        }
+        .ball-icon {
+            width: 20px;
+            height: 20px;
+            background-color: #ffffff;
+            border-radius: 50%;
+            display: inline-block;
+            box-shadow: 0 0 10px #fff;
+            flex-shrink: 0;
+        }
+
+        /* Имя игрока (без редактирования кликом) */
+        .player-name {
+            font-size: clamp(1.3rem, 3.2vw, 2.2rem);
+            font-weight: 700;
+            padding: 4px 14px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.12);
+            margin-bottom: 4px;
+            text-align: center;
+            max-width: 90%;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
+        /* Крупный счёт */
+        .score {
+            font-size: clamp(5.5rem, 22vh, 16rem);
+            font-weight: 900;
+            line-height: 0.95;
+            text-shadow: 0 6px 20px rgba(0,0,0,0.35);
+            pointer-events: none;
+        }
+
+        /* Панель отладки (Лог) */
+        .debug-panel {
+            display: none;
+            height: 150px;
+            background-color: #020617;
+            border-top: 2px solid var(--accent);
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.78rem;
+            color: #4ade80;
+            overflow-y: auto;
+            padding: 8px 12px;
+            user-select: text;
+            z-index: 25;
+        }
+        .debug-panel.open {
+            display: block;
+        }
+        .debug-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 6px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid #1e293b;
+            color: #94a3b8;
+            gap: 6px;
+        }
+        .log-line {
+            margin-bottom: 3px;
+            line-height: 1.3;
+            word-break: break-word;
+            user-select: text;
+        }
+        .log-err { color: #f87171; }
+        .log-warn { color: #facc15; }
+        .log-info { color: #38bdf8; }
+
+        /* Нижняя панель: одна крупная кнопка Отмена (поверх оверлея победы) */
+        .bottom-bar {
+            display: flex;
+            padding: 8px 12px;
+            background-color: var(--panel-bg);
+            border-top: 1px solid #334155;
+            z-index: 70;
+        }
+        .btn-undo-main {
+            width: 100%;
+            justify-content: center;
+            padding: 12px;
+            font-size: 1.05rem;
+            font-weight: 700;
+            background-color: #334155;
+            border: 1px solid #64748b;
+            border-radius: 10px;
+            color: #ffffff;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .btn-undo-main:active {
+            background-color: #475569;
+        }
+
+        button {
+            padding: 7px 11px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            border: 1px solid #475569;
+            border-radius: 8px;
+            cursor: pointer;
+            background-color: #334155;
+            color: white;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 5px;
+        }
+        button:hover { background-color: #475569; }
+        button.active-btn { background-color: #15803d; border-color: #22c55e; }
+        button.mic-listening {
+            background-color: #dc2626;
+            border-color: #f87171;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.7); }
+            70% { box-shadow: 0 0 0 10px rgba(220, 38, 38, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0); }
+        }
+
+        /* Модальные окна */
+        .modal {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.85);
+            z-index: 100;
+            justify-content: center;
+            align-items: center;
+            padding: 14px;
+        }
+        .modal.open { display: flex; }
+        .modal-content {
+            background: var(--panel-bg);
+            padding: 18px;
+            border-radius: 14px;
+            max-width: 480px;
+            width: 100%;
+            max-height: 90vh;
+            overflow-y: auto;
+            border: 1px solid #475569;
+        }
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 14px;
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+        .form-group { margin-bottom: 12px; }
+        .form-group label { display: block; margin-bottom: 5px; color: #cbd5e1; font-size: 0.88rem; }
+        select, input[type="text"] {
+            width: 100%;
+            padding: 9px 10px;
+            border-radius: 8px;
+            border: 1px solid #475569;
+            background: #0f172a;
+            color: white;
+            font-size: 0.95rem;
+        }
+        .settings-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-bottom: 12px;
+        }
+        .divider {
+            border-top: 1px solid #334155;
+            margin: 14px 0;
+        }
+
+        /* Карточки статистики */
+        .stats-cards {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 8px;
+            margin-bottom: 14px;
+        }
+        .stat-card {
+            background: #0f172a;
+            padding: 10px 6px;
+            border-radius: 8px;
+            text-align: center;
+            border: 1px solid #334155;
+        }
+        .stat-val {
+            font-size: 1.3rem;
+            font-weight: 800;
+            color: var(--accent);
+        }
+        .stat-lbl {
+            font-size: 0.72rem;
+            color: #94a3b8;
+            margin-top: 2px;
+        }
+        .history-item {
+            background: #0f172a;
+            padding: 10px;
+            border-radius: 8px;
+            margin-bottom: 8px;
+            border-left: 4px solid var(--accent);
+            font-size: 0.88rem;
+        }
+        .history-date { font-size: 0.74rem; color: #94a3b8; }
+        .set-scores-line { font-size: 0.82rem; color: #cbd5e1; margin-top: 3px; }
+
+        /* Оверлей победы (оставляет нижнюю кнопку Отмена открытой!) */
+        .win-overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 62px;
+            background: rgba(15, 23, 42, 0.94);
+            z-index: 60;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 20px;
+        }
+        .win-overlay.open { display: flex; }
+        .win-title { font-size: 2rem; font-weight: 800; color: var(--accent); margin-bottom: 10px; }
+        .win-sub { font-size: 1.15rem; margin-bottom: 24px; color: #e2e8f0; }
+
+        /* Блок синхронизации */
+        .sync-box {
+            background: #0f172a;
+            padding: 12px;
+            border-radius: 10px;
+            border: 1px solid #334155;
+            text-align: center;
+            margin-bottom: 12px;
+        }
+        .room-code {
+            font-size: 2rem;
+            font-weight: 900;
+            letter-spacing: 6px;
+            color: var(--accent);
+            margin: 6px 0;
+        }
+        .qr-img {
+            width: 160px;
+            height: 160px;
+            border-radius: 8px;
+            background: white;
+            padding: 6px;
+            margin: 8px auto;
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="top-bar">
+        <div class="top-row-main">
+            <div class="sets-display">
+                <span id="top-name-left">Синий</span>
+                <div class="set-badge"><span id="sets-left">0</span> : <span id="sets-right">0</span></div>
+                <span id="top-name-right">Красный</span>
+            </div>
+            <div class="top-actions">
+                <button type="button" onclick="openModal('sync-modal')">🔗 Связь</button>
+                <button type="button" onclick="openModal('history-modal')">📊 Статистика</button>
+                <button type="button" onclick="openModal('settings-modal')">⚙️ Настройки</button>
+            </div>
+        </div>
+        <div class="match-info-bar">
+            <span class="match-format-text" id="match-format-info">Игра до 11 очков · до 3 побед (из 5)</span>
+            <span class="past-sets-text" id="past-sets-info"></span>
+        </div>
+    </div>
+
+    <div class="status-strip" id="status-strip">Нажмите на поле игрока для добавления очка</div>
+
+    <div class="scoreboard">
+        <div class="player left serving" id="panel-left" onclick="handleFieldClick('left')">
+            <div class="serve-indicator"><span class="ball-icon"></span> ПОДАЧА</div>
+            <div class="player-name" id="name-left">Синий</div>
+            <div class="score" id="score-left">0</div>
+        </div>
+
+        <div class="player right" id="panel-right" onclick="handleFieldClick('right')">
+            <div class="serve-indicator"><span class="ball-icon"></span> ПОДАЧА</div>
+            <div class="player-name" id="name-right">Красный</div>
+            <div class="score" id="score-right">0</div>
+        </div>
+    </div>
+
+    <div class="debug-panel" id="debug-panel">
+        <div class="debug-header">
+            <span>ЖУРНАЛ СОБЫТИЙ</span>
+            <div style="display:flex; gap:6px;">
+                <button type="button" style="padding:2px 8px; font-size:0.74rem;" onclick="copyDebugLog()">📋 Копировать</button>
+                <button type="button" style="padding:2px 8px; font-size:0.74rem;" onclick="clearDebugLog()">Очистить</button>
+            </div>
+        </div>
+        <div id="debug-logs"></div>
+    </div>
+
+    <div class="bottom-bar">
+        <button type="button" class="btn-undo-main" onclick="undo()">↩️ ОТМЕНА ПОСЛЕДНЕГО ДЕЙСТВИЯ</button>
+    </div>
+
+    <div class="win-overlay" id="win-overlay">
+        <div class="win-title" id="win-title">Партия завершена!</div>
+        <div class="win-sub" id="win-sub">Победитель: Синий (11:8)</div>
+        <div style="display: flex; gap: 12px; flex-wrap: wrap; justify-content: center;">
+            <button type="button" id="btn-next-set" style="background:#15803d; border-color:#22c55e; font-size:1.05rem; padding:12px 22px;" onclick="startNextSet()">Следующая партия</button>
+            <button type="button" style="font-size:1.05rem; padding:12px 22px;" onclick="openModal('settings-modal')">Новый матч</button>
+        </div>
+    </div>
+
+    <div class="modal open" id="settings-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>⚙️ Настройки матча</span>
+                <button type="button" onclick="closeModal('settings-modal')">✕</button>
+            </div>
+
+            <div class="settings-grid">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Синий игрок:</label>
+                    <input type="text" id="input-name-left" value="Синий">
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Красный игрок:</label>
+                    <input type="text" id="input-name-right" value="Красный">
+                </div>
+            </div>
+
+            <div class="settings-grid">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Очков в партии:</label>
+                    <select id="select-points">
+                        <option value="11" selected>До 11 очков</option>
+                        <option value="21">До 21 очка</option>
+                    </select>
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label>Формат матча:</label>
+                    <select id="select-sets">
+                        <option value="1">1 партия (до 1 победы)</option>
+                        <option value="3">Из 3 (до 2 побед)</option>
+                        <option value="5" selected>Из 5 (до 3 побед)</option>
+                        <option value="7">Из 7 (до 4 побед)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Кто подаёт первым:</label>
+                <select id="select-first-server">
+                    <option value="draw" selected>🎲 Розыгрыш (нажать на победителя на табло)</option>
+                    <option value="left">Синий игрок</option>
+                    <option value="right">Красный игрок</option>
+                </select>
+            </div>
+
+            <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;">
+                <button type="button" style="width:100%; background:#2563eb; border-color:#3b82f6; padding:11px; font-size:1rem;" onclick="applySettingsAndStart()">▶ Начать новый матч</button>
+                <button type="button" id="btn-apply-live" style="width:100%; background:#15803d; border-color:#22c55e; padding:10px; font-size:0.95rem;" onclick="applySettingsLive()">💾 Применить к текущей игре (без сброса счёта)</button>
+            </div>
+
+            <div class="divider"></div>
+            <div style="font-size:0.85rem; color:#94a3b8; margin-bottom:8px;">Управление и функции:</div>
+
+            <div class="settings-grid" style="margin-bottom:0;">
+                <button type="button" id="btn-tts" class="active-btn" onclick="toggleTTS()">🔊 Озвучка: ВКЛ</button>
+                <button type="button" id="btn-mic" onclick="toggleMic()">🎤 Голос: ВЫКЛ</button>
+                <button type="button" id="btn-wake" class="active-btn" onclick="toggleWakeLock()">☀️ Экран не гаснет</button>
+                <button type="button" id="btn-debug" onclick="toggleDebug()">🐞 Журнал логов</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="history-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>📊 Статистика и история</span>
+                <button type="button" onclick="closeModal('history-modal')">✕</button>
+            </div>
+            <div class="stats-cards" id="stats-summary"></div>
+            <div id="history-list"></div>
+            <button type="button" style="width:100%; background:#991b1b; border-color:#ef4444; margin-top:12px;" onclick="clearHistory()">Очистить статистику</button>
+        </div>
+    </div>
+
+    <div class="modal" id="sync-modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span>🔗 Синхронизация телефонов</span>
+                <button type="button" onclick="closeModal('sync-modal')">✕</button>
+            </div>
+
+            <div class="sync-box">
+                <div style="font-size:0.85rem; color:#94a3b8;">Код вашей комнаты:</div>
+                <div class="room-code" id="my-room-code">----</div>
+                <img id="room-qr" class="qr-img" alt="QR код" src="">
+                <div id="sync-status-text" style="font-size:0.82rem; color:#38bdf8; margin-top:4px;">Ожидание подключения второго устройства...</div>
+            </div>
+
+            <div class="form-group">
+                <label>Или введите 4-значный код другого телефона:</label>
+                <div style="display:flex; gap:8px;">
+                    <input type="text" id="join-code-input" maxlength="4" placeholder="Например: 4821" style="text-align:center; font-weight:bold; letter-spacing:3px;">
+                    <button type="button" style="background:#15803d; border-color:#22c55e; padding:0 16px;" onclick="joinRoomByInput()">Подключить</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- ЗАГРУЗКА СОХРАНЁННЫХ НАСТРОЕК ---
+        const SETTINGS_KEY = 'tt_saved_settings_v1';
+        function loadSavedSettings() {
+            try {
+                const raw = localStorage.getItem(SETTINGS_KEY);
+                if (!raw) return null;
+                return JSON.parse(raw);
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function saveSettingsToStorage() {
+            try {
+                const data = {
+                    nameLeft: state.nameLeft,
+                    nameRight: state.nameRight,
+                    pointsToWin: state.pointsToWin,
+                    maxSets: state.maxSets,
+                    serveMode: state.serveMode,
+                    ttsEnabled: state.ttsEnabled
+                };
+                localStorage.setItem(SETTINGS_KEY, JSON.stringify(data));
+            } catch (e) {}
+        }
+
+        const saved = loadSavedSettings();
+
+        // --- СОСТОЯНИЕ ИГРЫ ---
+        let state = {
+            nameLeft: (saved && saved.nameLeft) ? saved.nameLeft : 'Синий',
+            nameRight: (saved && saved.nameRight) ? saved.nameRight : 'Красный',
+            scoreLeft: 0,
+            scoreRight: 0,
+            setsLeft: 0,
+            setsRight: 0,
+            setHistory: [],
+            pointsToWin: (saved && saved.pointsToWin) ? saved.pointsToWin : 11,
+            maxSets: (saved && saved.maxSets) ? saved.maxSets : 5,
+            serveMode: (saved && saved.serveMode) ? saved.serveMode : 'draw',
+            firstServerInMatch: 'left',
+            firstServerInCurrentSet: 'left',
+            currentServer: 'left',
+            awaitingServeDraw: true,
+            ttsEnabled: (saved && typeof saved.ttsEnabled === 'boolean') ? saved.ttsEnabled : true
+        };
+
+        let undoStack = [];
+        let isListening = false;
+        let isSpeaking = false;
+        let recognition = null;
+        let wakeLock = null;
+        let autoWakeEnabled = true;
+        let audioCtx = null;
+
+        // Защита от случайного двойного нажатия (Anti-bounce)
+        let lastClickTimestamp = 0;
+        const CLICK_COOLDOWN_MS = 600;
+
+        // Защита от двойного голоса
+        let lastVoiceTime = 0;
+        let lastProcessedResultIndex = -1;
+
+        // --- ОТЛАДКА ---
+        function logDebug(msg, type = 'normal') {
+            const time = new Date().toLocaleTimeString('ru-RU');
+            const formatted = `[${time}] ${msg}`;
+            console.log(formatted);
+
+            const container = document.getElementById('debug-logs');
+            if (!container) return;
+
+            const line = document.createElement('div');
+            line.className = 'log-line' + (type === 'err' ? ' log-err' : type === 'warn' ? ' log-warn' : type === 'info' ? ' log-info' : '');
+            line.innerText = formatted;
+            container.appendChild(line);
+
+            const panel = document.getElementById('debug-panel');
+            if (panel) panel.scrollTop = panel.scrollHeight;
+        }
+
+        window.onerror = function(message, source, lineno) {
+            logDebug(`ОШИБКА JS (строка ${lineno}): ${message}`, 'err');
+        };
+
+        function toggleDebug() {
+            const panel = document.getElementById('debug-panel');
+            const btn = document.getElementById('btn-debug');
+            panel.classList.toggle('open');
+            btn.classList.toggle('active-btn');
+        }
+
+        function clearDebugLog() {
+            document.getElementById('debug-logs').innerHTML = '';
+        }
+
+        function copyDebugLog() {
+            const container = document.getElementById('debug-logs');
+            const text = container ? container.innerText : '';
+            if (!text) {
+                alert('Журнал логов пуст.');
+                return;
+            }
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(() => {
+                    alert('Логи скопированы в буфер обмена!');
+                }).catch(() => fallbackCopy(text));
+            } else {
+                fallbackCopy(text);
+            }
+        }
+
+        function fallbackCopy(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+            alert('Логи скопированы!');
+        }
+
+        // --- УДЕРЖАНИЕ ЭКРАНА ---
+        async function enableWakeLock() {
+            if (!('wakeLock' in navigator) || !autoWakeEnabled) return;
+            try {
+                if (wakeLock === null) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    updateWakeButton(true);
+                    wakeLock.addEventListener('release', () => {
+                        wakeLock = null;
+                        updateWakeButton(false);
+                    });
+                }
+            } catch (err) {
+                updateWakeButton(false);
+            }
+        }
+
+        function updateWakeButton(isActive) {
+            const btn = document.getElementById('btn-wake');
+            if (!btn) return;
+            if (isActive) {
+                btn.classList.add('active-btn');
+                btn.innerText = '☀️ Экран не гаснет';
+            } else {
+                btn.classList.remove('active-btn');
+                btn.innerText = '🌙 Экран: авто';
+            }
+        }
+
+        async function toggleWakeLock() {
+            if (!('wakeLock' in navigator)) {
+                alert('Ваш браузер не поддерживает блокировку сна экрана.');
+                return;
+            }
+            if (wakeLock !== null) {
+                autoWakeEnabled = false;
+                await wakeLock.release();
+                wakeLock = null;
+            } else {
+                autoWakeEnabled = true;
+                await enableWakeLock();
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && autoWakeEnabled) enableWakeLock();
+        });
+        document.addEventListener('click', () => {
+            if (autoWakeEnabled && wakeLock === null) enableWakeLock();
+        }, { once: true });
+
+        // --- ЗВУК И ОЗВУЧКА ---
+        function playBeep(freq, duration) {
+            try {
+                if (!audioCtx) {
+                    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContextClass) audioCtx = new AudioContextClass();
+                }
+                if (!audioCtx) return;
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.frequency.value = freq || 600;
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                gain.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + (duration || 0.08));
+                osc.stop(audioCtx.currentTime + (duration || 0.08));
+            } catch (e) {}
+        }
+
+        let speakTimeout = null;
+        function speak(text) {
+            try {
+                if (!state.ttsEnabled || !('speechSynthesis' in window)) return;
+                window.speechSynthesis.cancel();
+                clearTimeout(speakTimeout);
+
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.lang = 'ru-RU';
+                utterance.rate = 1.15;
+
+                utterance.onstart = () => {
+                    isSpeaking = true;
+                    speakTimeout = setTimeout(() => { isSpeaking = false; }, 3500);
+                };
+                utterance.onend = () => {
+                    clearTimeout(speakTimeout);
+                    setTimeout(() => { isSpeaking = false; }, 450);
+                };
+                utterance.onerror = () => {
+                    clearTimeout(speakTimeout);
+                    isSpeaking = false;
+                };
+                window.speechSynthesis.speak(utterance);
+            } catch (e) {
+                isSpeaking = false;
+            }
+        }
+
+        // --- ЛОГИКА СЧЁТА И ПОДАЧ ---
+        function calculateServer() {
+            if (state.awaitingServeDraw) return;
+            const totalPoints = state.scoreLeft + state.scoreRight;
+            const deuceScore = state.pointsToWin - 1;
+            const interval = state.pointsToWin === 21 ? 5 : 2;
+            let switches = 0;
+
+            if (state.scoreLeft >= deuceScore && state.scoreRight >= deuceScore) {
+                const baseSwitches = Math.floor((deuceScore * 2) / interval);
+                const extraPoints = totalPoints - (deuceScore * 2);
+                switches = baseSwitches + extraPoints;
+            } else {
+                switches = Math.floor(totalPoints / interval);
+            }
+
+            const other = state.firstServerInCurrentSet === 'left' ? 'right' : 'left';
+            state.currentServer = (switches % 2 === 0) ? state.firstServerInCurrentSet : other;
+        }
+
+        function setStatusBanner(text, isDraw = false) {
+            const strip = document.getElementById('status-strip');
+            if (!strip) return;
+            strip.innerText = text;
+            if (isDraw) strip.classList.add('draw-mode');
+            else strip.classList.remove('draw-mode');
+        }
+
+        function updateMatchInfoLine() {
+            const infoEl = document.getElementById('match-format-info');
+            const pastSetsEl = document.getElementById('past-sets-info');
+
+            if (infoEl) {
+                const winsNeeded = Math.ceil(state.maxSets / 2);
+                let setsText = '';
+                if (state.maxSets === 1) {
+                    setsText = '1 партия';
+                } else {
+                    const word = winsNeeded === 1 ? 'победы' : 'побед';
+                    setsText = `до ${winsNeeded} ${word} (из ${state.maxSets})`;
+                }
+                infoEl.innerText = `Игра до ${state.pointsToWin} очков · ${setsText}`;
+            }
+
+            if (pastSetsEl) {
+                if (state.setHistory && state.setHistory.length > 0) {
+                    pastSetsEl.innerText = `Партии: ${state.setHistory.join(', ')}`;
+                } else {
+                    pastSetsEl.innerText = '';
+                }
+            }
+        }
+
+        function render() {
+            document.getElementById('name-left').innerText = state.nameLeft;
+            document.getElementById('name-right').innerText = state.nameRight;
+            document.getElementById('top-name-left').innerText = state.nameLeft;
+            document.getElementById('top-name-right').innerText = state.nameRight;
+
+            document.getElementById('score-left').innerText = state.scoreLeft;
+            document.getElementById('score-right').innerText = state.scoreRight;
+            document.getElementById('sets-left').innerText = state.setsLeft;
+            document.getElementById('sets-right').innerText = state.setsRight;
+
+            updateMatchInfoLine();
+
+            const panelLeft = document.getElementById('panel-left');
+            const panelRight = document.getElementById('panel-right');
+
+            if (state.awaitingServeDraw) {
+                panelLeft.classList.remove('serving');
+                panelRight.classList.remove('serving');
+                setStatusBanner('🎲 РОЗЫГРЫШ ПОДАЧИ: нажмите на поле победителя!', true);
+            } else {
+                if (state.currentServer === 'left') {
+                    panelLeft.classList.add('serving');
+                    panelRight.classList.remove('serving');
+                } else {
+                    panelRight.classList.add('serving');
+                    panelLeft.classList.remove('serving');
+                }
+                if (!isListening) {
+                    setStatusBanner('Нажмите на поле игрока для добавления очка', false);
+                }
+            }
+        }
+
+        // Нажатие на синее или красное поле с защитой от двойного клика
+        function handleFieldClick(side) {
+            const now = Date.now();
+            if (now - lastClickTimestamp < CLICK_COOLDOWN_MS) {
+                logDebug(`Игнорировано случайное двойное нажатие (${now - lastClickTimestamp} мс)`, 'warn');
+                return;
+            }
+            lastClickTimestamp = now;
+
+            // Визуальный отклик блокировки на 0.6 сек
+            const panel = document.getElementById(side === 'left' ? 'panel-left' : 'panel-right');
+            if (panel) {
+                panel.classList.add('cooldown');
+                setTimeout(() => panel.classList.remove('cooldown'), CLICK_COOLDOWN_MS);
+            }
+
+            if (state.awaitingServeDraw) {
+                selectServeWinner(side);
+            } else {
+                addPoint(side);
+            }
+        }
+
+        function selectServeWinner(side) {
+            undoStack.push(JSON.parse(JSON.stringify(state)));
+            state.firstServerInMatch = side;
+            state.firstServerInCurrentSet = side;
+            state.currentServer = side;
+            state.awaitingServeDraw = false;
+            playBeep(750, 0.1);
+            render();
+            broadcastState();
+
+            const serverName = side === 'left' ? state.nameLeft : state.nameRight;
+            logDebug(`Розыгрыш подачи выиграл: ${serverName}`, 'info');
+            speak(`Первым подаёт ${serverName}`);
+        }
+
+        function addPoint(side) {
+            if (state.awaitingServeDraw) return;
+
+            undoStack.push(JSON.parse(JSON.stringify(state)));
+            if (undoStack.length > 30) undoStack.shift();
+
+            const prevServer = state.currentServer;
+
+            if (side === 'left') {
+                state.scoreLeft++;
+                playBeep(650, 0.08);
+            } else {
+                state.scoreRight++;
+                playBeep(520, 0.08);
+            }
+
+            calculateServer();
+            render();
+            broadcastState();
+
+            logDebug(`Очко (${side}) -> ${state.scoreLeft}:${state.scoreRight}, подаёт: ${state.currentServer}`);
+
+            const minWin = state.pointsToWin;
+            const diff = Math.abs(state.scoreLeft - state.scoreRight);
+
+            if ((state.scoreLeft >= minWin || state.scoreRight >= minWin) && diff >= 2) {
+                handleSetWin(state.scoreLeft > state.scoreRight ? 'left' : 'right');
+                return;
+            }
+
+            const deuceScore = state.pointsToWin - 1;
+            const serverName = state.currentServer === 'left' ? state.nameLeft : state.nameRight;
+            let phrase = `${state.scoreLeft} — ${state.scoreRight}`;
+
+            if (state.scoreLeft === deuceScore && state.scoreRight === deuceScore) {
+                phrase = `Больше-меньше, по ${deuceScore}`;
+            }
+            if (prevServer !== state.currentServer) {
+                phrase += `. Подаёт ${serverName}`;
+            }
+            speak(phrase);
+        }
+
+        function handleSetWin(winnerSide) {
+            const setScoreStr = `${state.scoreLeft}:${state.scoreRight}`;
+            state.setHistory.push(setScoreStr);
+
+            if (winnerSide === 'left') state.setsLeft++;
+            else state.setsRight++;
+
+            render();
+            broadcastState();
+
+            const setsNeeded = Math.ceil(state.maxSets / 2);
+            const winnerName = winnerSide === 'left' ? state.nameLeft : state.nameRight;
+            const overlay = document.getElementById('win-overlay');
+            const title = document.getElementById('win-title');
+            const sub = document.getElementById('win-sub');
+            const nextBtn = document.getElementById('btn-next-set');
+
+            if (state.setsLeft >= setsNeeded || state.setsRight >= setsNeeded) {
+                title.innerText = '🏆 Матч завершён!';
+                sub.innerText = `Победитель: ${winnerName} (по партиям ${state.setsLeft}:${state.setsRight})`;
+                nextBtn.style.display = 'none';
+                speak(`Матч завершён! Победил ${winnerName} со счётом ${state.setsLeft} — ${state.setsRight}`);
+                saveMatchToHistory(winnerName);
+            } else {
+                title.innerText = 'Партия завершена!';
+                sub.innerText = `Партию выиграл ${winnerName} (${setScoreStr})`;
+                nextBtn.style.display = 'inline-flex';
+                speak(`Партия за игроком ${winnerName}, счёт ${state.scoreLeft} — ${state.scoreRight}`);
+            }
+
+            overlay.classList.add('open');
+        }
+
+        function startNextSet() {
+            document.getElementById('win-overlay').classList.remove('open');
+            state.scoreLeft = 0;
+            state.scoreRight = 0;
+
+            state.firstServerInCurrentSet = state.firstServerInCurrentSet === 'left' ? 'right' : 'left';
+            state.currentServer = state.firstServerInCurrentSet;
+            state.awaitingServeDraw = false;
+            undoStack = [];
+            render();
+            broadcastState();
+
+            const serverName = state.currentServer === 'left' ? state.nameLeft : state.nameRight;
+            speak(`Новая партия. Первым подаёт ${serverName}`);
+        }
+
+        function undo() {
+            if (undoStack.length === 0) {
+                logDebug('Стек отмены пуст', 'warn');
+                return;
+            }
+            document.getElementById('win-overlay').classList.remove('open');
+            state = undoStack.pop();
+            render();
+            broadcastState();
+
+            if (state.awaitingServeDraw) {
+                logDebug('Отмена: возврат к розыгрышу подачи', 'info');
+                speak('Выбор подачи отменён');
+            } else {
+                logDebug(`Отмена: счёт ${state.scoreLeft}:${state.scoreRight}`, 'info');
+                speak(`Отмена. Счёт ${state.scoreLeft} — ${state.scoreRight}`);
+            }
+        }
+
+        function toggleTTS() {
+            state.ttsEnabled = !state.ttsEnabled;
+            saveSettingsToStorage();
+            updateTTSButton();
+            if (state.ttsEnabled) {
+                speak('Озвучка включена');
+            } else {
+                if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+                isSpeaking = false;
+            }
+        }
+
+        function updateTTSButton() {
+            const btn = document.getElementById('btn-tts');
+            if (!btn) return;
+            if (state.ttsEnabled) {
+                btn.innerText = '🔊 Озвучка: ВКЛ';
+                btn.classList.add('active-btn');
+            } else {
+                btn.innerText = '🔇 Озвучка: ВЫКЛ';
+                btn.classList.remove('active-btn');
+            }
+        }
+
+        // --- ГОЛОСОВОЕ УПРАВЛЕНИЕ (БЕЗ ДВОЙНОГО СРАБАТЫВАНИЯ) ---
+        function initSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                alert('Ваш браузер не поддерживает голосовое управление. Используйте Google Chrome или Яндекс Браузер.');
+                return null;
+            }
+            const rec = new SpeechRecognition();
+            rec.lang = 'ru-RU';
+            rec.continuous = true;
+            rec.interimResults = false;
+
+            rec.onstart = () => {
+                lastProcessedResultIndex = -1;
+                logDebug('Микрофон включён', 'info');
+            };
+
+            rec.onerror = (event) => {
+                logDebug(`Ошибка микрофона: ${event.error}`, 'err');
+            };
+
+            rec.onresult = (event) => {
+                if (!event.results || event.results.length === 0) return;
+                const lastIdx = event.results.length - 1;
+
+                if (lastIdx <= lastProcessedResultIndex) return;
+                const resultObj = event.results[lastIdx];
+                if (!resultObj || !resultObj.isFinal || !resultObj[0] || !resultObj[0].transcript) return;
+
+                lastProcessedResultIndex = lastIdx;
+
+                if (isSpeaking) {
+                    logDebug('Игнорирован собственный голос диктора', 'warn');
+                    return;
+                }
+
+                const now = Date.now();
+                if (now - lastVoiceTime < 1600) {
+                    logDebug(`Защита от двойного голоса (${now - lastVoiceTime} мс)`, 'warn');
+                    return;
+                }
+
+                const rawTranscript = String(resultObj[0].transcript).trim();
+                const transcript = rawTranscript.toLowerCase().replace(/ё/g, 'е');
+                logDebug(`Голос: "${rawTranscript}"`, 'info');
+                setStatusBanner(`🎤 Услышано: «${rawTranscript}»`, state.awaitingServeDraw);
+
+                if (
+                    transcript.includes('отмен') ||
+                    transcript.includes('назад') ||
+                    transcript.includes('убер') ||
+                    transcript.includes('ошибк')
+                ) {
+                    lastVoiceTime = now;
+                    undo();
+                    return;
+                }
+
+                if (transcript.includes('счет') || transcript.includes('сколько') || transcript.includes('кто пода')) {
+                    lastVoiceTime = now;
+                    const serverName = state.currentServer === 'left' ? state.nameLeft : state.nameRight;
+                    speak(`Счёт ${state.scoreLeft} — ${state.scoreRight}. Подаёт ${serverName}`);
+                    return;
+                }
+
+                const isBlue = transcript.includes('син') || transcript.includes('голуб') || transcript.includes('лев') || transcript.includes('перв');
+                const isRed = transcript.includes('красн') || transcript.includes('прав') || transcript.includes('втор');
+
+                if (isBlue && !isRed) {
+                    lastVoiceTime = now;
+                    if (state.awaitingServeDraw) selectServeWinner('left');
+                    else addPoint('left');
+                } else if (isRed && !isBlue) {
+                    lastVoiceTime = now;
+                    if (state.awaitingServeDraw) selectServeWinner('right');
+                    else addPoint('right');
+                }
+            };
+
+            rec.onend = () => {
+                if (isListening) {
+                    try { rec.start(); } catch (e) {}
+                }
+            };
+
+            return rec;
+        }
+
+        function toggleMic() {
+            const btn = document.getElementById('btn-mic');
+            if (!isListening) {
+                if (!recognition) recognition = initSpeechRecognition();
+                if (!recognition) return;
+                try {
+                    recognition.start();
+                    isListening = true;
+                    btn.innerText = '🎤 Голос: ВКЛ';
+                    btn.classList.add('mic-listening');
+                    setStatusBanner('🎤 Слушаю: «Синему», «Красному» или «Отмени действие»', state.awaitingServeDraw);
+                } catch (e) {
+                    logDebug(`Ошибка запуска микрофона: ${e.message}`, 'err');
+                }
+            } else {
+                isListening = false;
+                if (recognition) recognition.stop();
+                btn.innerText = '🎤 Голос: ВЫКЛ';
+                btn.classList.remove('mic-listening');
+                render();
+            }
+        }
+
+        // --- НАСТРОЙКИ (НОВЫЙ МАТЧ И ПРИМЕНЕНИЕ НА ЛЕТУ) ---
+        function applySettingsAndStart() {
+            state.nameLeft = document.getElementById('input-name-left').value.trim() || 'Синий';
+            state.nameRight = document.getElementById('input-name-right').value.trim() || 'Красный';
+            state.pointsToWin = parseInt(document.getElementById('select-points').value, 10);
+            state.maxSets = parseInt(document.getElementById('select-sets').value, 10);
+            state.serveMode = document.getElementById('select-first-server').value;
+
+            saveSettingsToStorage();
+            resetFullMatch();
+            closeModal('settings-modal');
+        }
+
+        // Применить изменения к текущей партии без обнуления счёта
+        function applySettingsLive() {
+            undoStack.push(JSON.parse(JSON.stringify(state)));
+            state.nameLeft = document.getElementById('input-name-left').value.trim() || 'Синий';
+            state.nameRight = document.getElementById('input-name-right').value.trim() || 'Красный';
+            state.pointsToWin = parseInt(document.getElementById('select-points').value, 10);
+            state.maxSets = parseInt(document.getElementById('select-sets').value, 10);
+            const newServeMode = document.getElementById('select-first-server').value;
+            state.serveMode = newServeMode;
+
+            if (newServeMode === 'left' || newServeMode === 'right') {
+                state.firstServerInMatch = newServeMode;
+                state.firstServerInCurrentSet = newServeMode;
+                state.awaitingServeDraw = false;
+                calculateServer();
+            } else if (newServeMode === 'draw' && state.scoreLeft === 0 && state.scoreRight === 0) {
+                state.awaitingServeDraw = true;
+            }
+
+            saveSettingsToStorage();
+            render();
+            broadcastState();
+            closeModal('settings-modal');
+            logDebug('Настройки применены к текущей игре без сброса счёта', 'info');
+
+            // Проверяем, не закончилась ли уже партия или матч при новых правилах (например, сменили с 21 на 11 или с 5 партий на 1)
+            const minWin = state.pointsToWin;
+            const diff = Math.abs(state.scoreLeft - state.scoreRight);
+            const setsNeeded = Math.ceil(state.maxSets / 2);
+
+            if (state.setsLeft >= setsNeeded || state.setsRight >= setsNeeded) {
+                const winnerName = state.setsLeft >= setsNeeded ? state.nameLeft : state.nameRight;
+                const overlay = document.getElementById('win-overlay');
+                document.getElementById('win-title').innerText = '🏆 Матч завершён!';
+                document.getElementById('win-sub').innerText = `Победитель: ${winnerName} (по партиям ${state.setsLeft}:${state.setsRight})`;
+                document.getElementById('btn-next-set').style.display = 'none';
+                overlay.classList.add('open');
+            } else if ((state.scoreLeft >= minWin || state.scoreRight >= minWin) && diff >= 2) {
+                handleSetWin(state.scoreLeft > state.scoreRight ? 'left' : 'right');
+            }
+        }
+
+        function resetFullMatch() {
+            document.getElementById('win-overlay').classList.remove('open');
+            state.scoreLeft = 0;
+            state.scoreRight = 0;
+            state.setsLeft = 0;
+            state.setsRight = 0;
+            state.setHistory = [];
+            undoStack = [];
+
+            if (state.serveMode === 'draw') {
+                state.awaitingServeDraw = true;
+                render();
+                broadcastState();
+                speak('Розыгрыш подачи');
+            } else {
+                state.awaitingServeDraw = false;
+                state.firstServerInMatch = state.serveMode;
+                state.firstServerInCurrentSet = state.serveMode;
+                state.currentServer = state.serveMode;
+                render();
+                broadcastState();
+                const serverName = state.currentServer === 'left' ? state.nameLeft : state.nameRight;
+                speak(`Новый матч. Первым подаёт ${serverName}`);
+            }
+        }
+
+        // --- СТАТИСТИКА И ИСТОРИЯ ---
+        function saveMatchToHistory(winnerName) {
+            try {
+                const history = JSON.parse(localStorage.getItem('tt_history') || '[]');
+                const record = {
+                    date: new Date().toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+                    players: `${state.nameLeft} vs ${state.nameRight}`,
+                    setsScore: `${state.setsLeft} : ${state.setsRight}`,
+                    setsCount: state.setHistory.length,
+                    details: state.setHistory.join(', '),
+                    winner: winnerName
+                };
+                history.unshift(record);
+                localStorage.setItem('tt_history', JSON.stringify(history));
+            } catch (e) {}
+        }
+
+        function renderHistory() {
+            const list = document.getElementById('history-list');
+            const summary = document.getElementById('stats-summary');
+            let history = [];
+            try {
+                history = JSON.parse(localStorage.getItem('tt_history') || '[]');
+            } catch (e) {}
+
+            const totalMatches = history.length;
+            const totalSets = history.reduce((acc, m) => acc + (m.setsCount || 0), 0);
+            const winsMap = {};
+            history.forEach(m => {
+                if (m.winner) winsMap[m.winner] = (winsMap[m.winner] || 0) + 1;
+            });
+            let topWinner = '—';
+            let maxWins = 0;
+            for (const [name, count] of Object.entries(winsMap)) {
+                if (count > maxWins) {
+                    maxWins = count;
+                    topWinner = `${name} (${count})`;
+                }
+            }
+
+            summary.innerHTML = `
+                <div class="stat-card"><div class="stat-val">${totalMatches}</div><div class="stat-lbl">Матчей</div></div>
+                <div class="stat-card"><div class="stat-val">${totalSets}</div><div class="stat-lbl">Партий</div></div>
+                <div class="stat-card"><div class="stat-val" style="font-size:1rem;">${topWinner}</div><div class="stat-lbl">Лидер</div></div>
+            `;
+
+            if (history.length === 0) {
+                list.innerHTML = '<p style="color:#94a3b8; text-align:center; padding:16px;">Завершённых матчей пока нет.</p>';
+                return;
+            }
+            list.innerHTML = history.map(item => `
+                <div class="history-item">
+                    <div class="history-date">${item.date}</div>
+                    <div><strong>${item.players}</strong> — Счёт: <strong>${item.setsScore}</strong></div>
+                    <div class="set-scores-line">Партии: ${item.details} · Победитель: ${item.winner}</div>
+                </div>
+            `).join('');
+        }
+
+        function clearHistory() {
+            if (confirm('Очистить всю статистику матчей?')) {
+                try { localStorage.removeItem('tt_history'); } catch (e) {}
+                renderHistory();
+            }
+        }
+
+        // --- МОДАЛЬНЫЕ ОКНА ---
+        function openModal(id) {
+            if (id === 'settings-modal') {
+                document.getElementById('input-name-left').value = state.nameLeft;
+                document.getElementById('input-name-right').value = state.nameRight;
+                document.getElementById('select-points').value = String(state.pointsToWin);
+                document.getElementById('select-sets').value = String(state.maxSets);
+                document.getElementById('select-first-server').value = state.serveMode;
+            }
+            if (id === 'history-modal') {
+                renderHistory();
+            }
+            const el = document.getElementById(id);
+            if (el) el.classList.add('open');
+        }
+
+        function closeModal(id) {
+            const el = document.getElementById(id);
+            if (el) el.classList.remove('open');
+        }
+
+        // --- СИНХРОНИЗАЦИЯ ДВУХ ТЕЛЕФОНОВ (PeerJS) ---
+        let peer = null;
+        let conn = null;
+        const PEER_PREFIX = 'tt-sgusak84-room-';
+
+        function initPeerSync() {
+            if (typeof Peer === 'undefined') {
+                document.getElementById('sync-status-text').innerText = 'Нет интернета для библиотеки связи';
+                return;
+            }
+            const code = String(Math.floor(1000 + Math.random() * 9000));
+            document.getElementById('my-room-code').innerText = code;
+
+            const baseUrl = window.location.href.split('?')[0];
+            const joinUrl = `${baseUrl}?room=${code}`;
+            document.getElementById('room-qr').src = `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(joinUrl)}`;
+
+            peer = new Peer(PEER_PREFIX + code);
+
+            peer.on('open', () => {
+                const urlParams = new URLSearchParams(window.location.search);
+                const targetRoom = urlParams.get('room');
+                if (targetRoom && targetRoom.length === 4) {
+                    connectToRoom(targetRoom);
+                }
+            });
+
+            peer.on('connection', (connection) => {
+                conn = connection;
+                setupConnectionHandlers();
+                document.getElementById('sync-status-text').innerText = '✅ Второе устройство подключено!';
+                logDebug('Второе устройство подключилось к комнате', 'info');
+                setTimeout(() => broadcastState(), 500);
+            });
+        }
+
+        function joinRoomByInput() {
+            const code = document.getElementById('join-code-input').value.trim();
+            if (code.length !== 4) {
+                alert('Введите 4-значный код комнаты.');
+                return;
+            }
+            connectToRoom(code);
+        }
+
+        function connectToRoom(code) {
+            if (!peer) return;
+            document.getElementById('sync-status-text').innerText = `Подключение к комнате ${code}...`;
+            conn = peer.connect(PEER_PREFIX + code);
+            setupConnectionHandlers();
+        }
+
+        function setupConnectionHandlers() {
+            if (!conn) return;
+            conn.on('open', () => {
+                document.getElementById('sync-status-text').innerText = '✅ Синхронизация активна!';
+                closeModal('settings-modal');
+                closeModal('sync-modal');
+            });
+            conn.on('data', (data) => {
+                if (data && data.type === 'SYNC_STATE' && data.state) {
+                    state = data.state;
+                    render();
+                }
+            });
+            conn.on('close', () => {
+                document.getElementById('sync-status-text').innerText = '⚠️ Связь прервана';
+                conn = null;
+            });
+        }
+
+        function broadcastState() {
+            if (conn && conn.open) {
+                try {
+                    conn.send({ type: 'SYNC_STATE', state: state });
+                } catch (e) {}
+            }
+        }
+
+        // --- КЛАВИАТУРА ---
+        document.addEventListener('keydown', (e) => {
+            if (document.querySelector('.modal.open')) return;
+            const key = e.key.toLowerCase();
+            if (key === 'a' || key === 'ф' || e.key === 'ArrowLeft') handleFieldClick('left');
+            if (key === 'l' || key === 'д' || e.key === 'ArrowRight') handleFieldClick('right');
+            if (key === 'z' || key === 'я') undo();
+        });
+
+        // --- СТАРТ ПРИЛОЖЕНИЯ ---
+        document.getElementById('input-name-left').value = state.nameLeft;
+        document.getElementById('input-name-right').value = state.nameRight;
+        document.getElementById('select-points').value = String(state.pointsToWin);
+        document.getElementById('select-sets').value = String(state.maxSets);
+        document.getElementById('select-first-server').value = state.serveMode;
+        updateTTSButton();
+
+        render();
+        enableWakeLock();
+        initPeerSync();
+        logDebug('Табло готово к работе', 'info');
+    </script>
+</body>
+</html>
